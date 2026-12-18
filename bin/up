@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Start the observability stack after Docker and Tailscale are ready.
+# Grafana publishes on the Tailscale IP, so starting before tailscale0 has
+# its address makes Docker fail with "cannot assign requested address".
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+bind_ip="${GRAFANA_BIND_IP:-100.67.97.29}"
+
+for _ in $(seq 1 150); do
+  if docker info >/dev/null 2>&1; then
+    break
+  fi
+  sleep 2
+done
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker daemon not ready" >&2
+  exit 1
+fi
+
+for _ in $(seq 1 150); do
+  if ip -4 addr show dev tailscale0 2>/dev/null | grep -q "inet ${bind_ip}/"; then
+    break
+  fi
+  sleep 2
+done
+if ! ip -4 addr show dev tailscale0 2>/dev/null | grep -q "inet ${bind_ip}/"; then
+  echo "Tailscale IP ${bind_ip} is not assigned to tailscale0" >&2
+  exit 1
+fi
+
+exec docker compose up -d

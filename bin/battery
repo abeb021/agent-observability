@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Quick battery + observability status for the agent laptop.
+
+set -euo pipefail
+
+bat="${1:-/sys/class/power_supply/BAT0}"
+
+if [[ ! -d "$bat" ]]; then
+  echo "No battery found at $bat" >&2
+  exit 1
+fi
+
+capacity=$(cat "$bat/capacity" 2>/dev/null || echo "?")
+status=$(cat "$bat/status" 2>/dev/null || echo "?")
+energy_now=$(cat "$bat/energy_now" 2>/dev/null || echo "")
+energy_full=$(cat "$bat/energy_full" 2>/dev/null || echo "")
+power_now=$(cat "$bat/power_now" 2>/dev/null || echo "")
+
+live=""
+promql='clamp_max(clamp_min(node_power_supply_capacity{power_supply="BAT0"} + clamp_max(deriv(node_power_supply_capacity{power_supply="BAT0"}[5h]), 0) * ((time() - max_over_time(((changes(node_power_supply_capacity{power_supply="BAT0"}[30s]) > bool 0) * timestamp(node_power_supply_capacity{power_supply="BAT0"}))[6h:15s])) * (max_over_time(((changes(node_power_supply_capacity{power_supply="BAT0"}[30s]) > bool 0) * timestamp(node_power_supply_capacity{power_supply="BAT0"}))[6h:15s]) > bool 0)), 0), 100) unless on(power_supply) (node_power_supply_capacity{power_supply="BAT0"} == 100 and on(power_supply) node_power_supply_power_watt{power_supply="BAT0"} == 0 and on(power_supply) node_power_supply_info{type="Battery",status="Discharging"} == 1)'
+if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+  live=$(curl -s --max-time 2 --data-urlencode "query=$promql" http://127.0.0.1:9090/api/v1/query 2>/dev/null | jq -r '.data.result[0].value[1] // empty' 2>/dev/null || true)
+fi
+if [[ "$live" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+  printf 'Battery: %.1f%% (%s) - live estimate (firmware reading: %s%%)\n' "$live" "$status" "$capacity"
+else
+  printf 'Battery: %s%% (%s)\n' "$capacity" "$status"
+fi
+
+if [[ "$status" == "Discharging" && "$capacity" == "100" && ( -z "$power_now" || "$power_now" -eq 0 ) ]]; then
+  cat <<'EOF'
+WARNING: ACPI battery telemetry is inconsistent:
+  100% charge while discharging at 0 W reported power.
+  This Haier firmware is not exposing live battery gauge data;
+  treat the percentage below as stale until the EC/firmware is reset.
+EOF
+fi
+
+if [[ -n "$energy_now" && -n "$energy_full" ]]; then
+  printf 'Energy:  %.1f / %.1f Wh\n' \
+    "$(awk -v v="$energy_now" 'BEGIN { print v / 1000000 }')" \
+    "$(awk -v v="$energy_full" 'BEGIN { print v / 1000000 }')"
+fi
+
+if [[ -n "$power_now" && "$power_now" -gt 0 ]]; then
+  printf 'Power:   %.2f W\n' "$(awk -v v="$power_now" 'BEGIN { print v / 1000000 }')"
+  if [[ "$status" == "Discharging" && -n "$energy_now" ]]; then
+    awk -v e="$energy_now" -v p="$power_now" 'BEGIN {
+      h = e / p; m = int((h - int(h)) * 60);
+      printf "Remaining: ~%dh%02dm\n", int(h), m
+    }'
+  elif [[ "$status" == "Charging" && -n "$energy_full" && -n "$energy_now" ]]; then
+    awk -v e="$energy_full" -v n="$energy_now" -v p="$power_now" 'BEGIN {
+      h = (e - n) / p; m = int((h - int(h)) * 60);
+      printf "To full: ~%dh%02dm\n", int(h), m
+    }'
+  fi
+fi
+
+printf 'Grafana:  http://100.67.97.29:3000/ (or http://localhost:3000/)\n'
