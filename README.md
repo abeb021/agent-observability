@@ -69,7 +69,9 @@ Grafana provisions alert rules and Telegram delivery from
 
 - `rules.yml` - 10 rules in folder `Laptop Alerts` (battery <20%/<10%,
   charger unplugged, stuck battery gauge, CPU >90°C/>100°C, disk >90%/>95%,
-  RAM >90%, node_exporter down).
+  RAM >90%, node_exporter down). The stuck-gauge rule requires 6h because the
+  EC only refreshes discharging battery values every ~2-3h, which otherwise
+  causes false firing/resolving notifications.
 - `notification-policies.yml` - sends matching alerts to the `Telegram` contact
   point.
 - `contact-points.yml` - Telegram contact point using `$TELEGRAM_BOT_TOKEN` and
