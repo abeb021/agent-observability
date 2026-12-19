@@ -10,7 +10,22 @@
       ],
       "group_wait": "30s",
       "group_interval": "5m",
-      "repeat_interval": "4h"
+      "repeat_interval": "4h",
+      "routes": [
+        {
+          "receiver": "Telegram",
+          "object_matchers": [
+            [
+              "alertname",
+              "=",
+              "Зарядка отключена"
+            ]
+          ],
+          "group_wait": "30s",
+          "group_interval": "5m",
+          "repeat_interval": "8h"
+        }
+      ]
     }
   ]
 }

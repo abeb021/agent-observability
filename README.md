@@ -73,7 +73,8 @@ Grafana provisions alert rules and Telegram delivery from
   EC only refreshes discharging battery values every ~2-3h, which otherwise
   causes false firing/resolving notifications.
 - `notification-policies.yml` - sends matching alerts to the `Telegram` contact
-  point.
+  point. The `Зарядка отключена` route repeats every 8h; other alerts repeat
+  every 4h.
 - `contact-points.yml` - Telegram contact point using `$TELEGRAM_BOT_TOKEN` and
   `$TELEGRAM_CHAT_ID`. Real values live in the local `.env` file (gitignored;
   see `.env.example`). Recreate Grafana after changing `.env`:
